@@ -55,7 +55,8 @@ jobs:
       matrix:
         include:
           - { name: windows, os: windows-latest, app: dist/win-unpacked/Folio.exe }
-          - { name: mac, os: macos-latest, app: dist/mac-arm64/Folio.app/Contents/MacOS/Folio }
+          # (an Intel Mac: those with Apple silicon, macos-latest, are often all taken. It builds the app for both)
+          - { name: mac, os: macos-15-intel, app: dist/mac/Folio.app/Contents/MacOS/Folio }
           - { name: linux, os: ubuntu-latest, app: dist/linux-unpacked/folio }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
