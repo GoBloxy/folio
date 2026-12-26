@@ -14,6 +14,7 @@
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "test": "node --test test/app.test.cjs",
+    "test:start": "node --test test/start.test.cjs",
     "test:update": "node --test test/update.test.cjs"
   },
   "devDependencies": {
