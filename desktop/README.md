@@ -27,11 +27,15 @@ npm run dist     # installers for this system, in dist/
 
 ## Making a release
 
-On GitHub: **Actions ▸ Desktop ▸ Run workflow**, type the version (such as `1.0.0`) and start it. GitHub builds and tries the
-apps on Windows, macOS and Linux and puts the installers into a **draft** release, to be looked over and published by hand
-under Releases. Publishing sets the tag. The job
-**mac, tried out** needs a Mac with Apple silicon, which GitHub doesn't always have free: the draft doesn't wait for it, but have
-a look at it before you publish. A version like `1.1.0-beta.1` becomes a pre-release.
+Add the version's notes, `releases/1.2.0.md`, in a pull request. **Merging it releases that version:** GitHub builds and tries
+the apps on Windows, macOS and Linux and, if all is well, publishes them with these notes and sets the tag. Nothing else holds
+a version number. The downloads are written in where the notes say `<!-- download -->`, else at the end. A version like
+`1.2.0-beta.1` becomes a pre-release.
+
+If a test fails, nothing is published: once the repair is merged, it is tried again. The job **mac, tried out** needs a Mac
+with Apple silicon, which GitHub doesn't always have free; if it gives up waiting, the release goes on without it.
+
+To try the installers before anyone sees them: **Actions ▸ Desktop ▸ Run workflow** with a version makes a draft.
 
 ## Good to know
 

@@ -1,5 +1,5 @@
-# Builds the desktop apps and tries each one out. Started by hand with a version (Actions ▸ Desktop ▸ Run workflow), it also
-# makes a draft release with the installers; publishing that sets the tag.
+# Builds the desktop apps and tries each one out. When the notes of a new version come to the main branch
+# (desktop/releases/1.2.0.md), it is released. Started by hand with a version, it makes a draft to try first.
 name: Desktop
 
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release, such as 1.0.0 (left empty: only build and test)'
+        description: 'Version to make a draft of, such as 1.0.0 (left empty: only build and test)'
         type: string
 
 permissions:
@@ -19,32 +19,22 @@ permissions:
 
 concurrency:
   group: desktop-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch }}
 
 jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
+      - uses: actions/checkout@v7
       - id: version
-        name: Is it one that can be released?
-        run: |
-          version="${ASKED#v}"
-          if [ -n "$version" ]; then
-            if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
-              echo "::error::A version looks like 1.0.0, or 1.1.0-beta.1"; exit 1
-            fi
-            if [ "$GITHUB_REF" != "refs/heads/$MAIN" ]; then echo "::error::Releases are made from $MAIN"; exit 1; fi
-            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
-              echo "::error::Version $version is out already"; exit 1
-            fi
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+        name: Is there a version to release?
+        run: python3 desktop/releases/release.py which
         env:
           ASKED: ${{ inputs.version }}
           MAIN: ${{ github.event.repository.default_branch }}
-          GH_TOKEN: ${{ github.token }}
 
   build:
     needs: version
@@ -131,7 +121,7 @@ jobs:
           name: screenshot-${{ matrix.name }}
           path: desktop/dist/${{ matrix.name }}.png
 
-  # The Mac app from its .dmg, on a Mac that can draw the shelf. A release doesn't wait for one to be free.
+  # The Mac app from its .dmg, on a Mac that can draw the shelf.
   mac-try:
     needs: build
     name: mac, tried out
@@ -173,35 +163,35 @@ jobs:
           path: desktop/dist/mac.png
 
   release:
-    needs: [version, build]
-    if: needs.version.outputs.version != ''
+    needs: [version, build, mac-try]
+    # (GitHub may have no Mac free for mac-try, and gives up on it: that holds nothing back. A test that failed does)
+    if: ${{ !cancelled() && needs.version.outputs.version != '' && needs.build.result == 'success' && needs.mac-try.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: folio-*
           path: files
           merge-multiple: true
-      - name: Draft the release
+      - name: Release it
         run: |
+          python3 desktop/releases/release.py notes > notes.md
           cd files
           sha256sum Folio-*.{exe,dmg,AppImage,deb} > SHA256SUMS.txt
-          cat > ../notes.md <<'END'
-          | Your computer | File |
-          | --- | --- |
-          | Windows | `Folio-…-windows-x64.exe` |
-          | Mac, Apple silicon | `Folio-…-mac-arm64.dmg` |
-          | Mac, Intel | `Folio-…-mac-x64.dmg` |
-          | Linux | `Folio-…-linux-x86_64.AppImage`, or the `.deb` for Debian and Ubuntu |
-
-          The apps are not signed yet, so the first start needs your word for it. **Windows:** More info ▸ Run anyway. **Mac:** open it once, then System Settings ▸ Privacy & Security ▸ Open Anyway.
-          END
-          pre=()
-          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
-          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --generate-notes --notes-file ../notes.md --title "Folio $VERSION" "${pre[@]}" Folio-* latest*.yml SHA256SUMS.txt
+          how=()
+          case "$VERSION" in *-*) how+=(--prerelease) ;; esac
+          if [ "$PUBLISH" != true ]; then how+=(--draft); fi
+          # an earlier draft of this version makes way (never a release that is out)
+          gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft and .tag_name == "v'"$VERSION"'") | .id' > ../drafts
+          while read -r id; do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done < ../drafts
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --notes-file ../notes.md --title "Folio $VERSION" "${how[@]}" Folio-* latest*.yml SHA256SUMS.txt
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          PUBLISH: ${{ needs.version.outputs.publish }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
