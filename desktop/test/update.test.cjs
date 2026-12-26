@@ -82,10 +82,6 @@ test('a new version takes the place of the old one', { timeout: 540000 }, async 
   let app = await start(FOLIO);
   assert.equal(await versionOf(app.page), '0.0.1');
   await app.page.evaluate(async () => {
-    // (every line it says: one may soon take the place of another)
-    window.said = [];
-    const line = document.getElementById('toast');
-    new MutationObserver(() => said.push(line.textContent)).observe(line, { childList: true, characterData: true, subtree: true });
     localStorage.setItem('test-kept', 'yes');
     await folio.addFiles([new File(['One\n\n' + 'A line of the book. '.repeat(200)], 'kept.txt')]);
   });

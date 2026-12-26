@@ -48,6 +48,12 @@ async function open(app, ...files) {
   const gone = new Promise((r) => child.once('exit', r));
   const browser = await until('the app to start', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`));
   const page = await until('the window', async () => browser.contexts()[0].pages().find((p) => p.url() === 'app://folio/'));
+  // every line it says, from the start: one soon takes the place of another
+  await page.evaluate(() => {
+    window.said = [];
+    const line = document.getElementById('toast');
+    new MutationObserver(() => said.push(line.textContent)).observe(line, { childList: true, characterData: true, subtree: true });
+  });
   const close = async () => {
     await page.evaluate(() => void setTimeout(() => window.close(), 50));
     if (process.platform === 'darwin') { // (there the app stays when its window is closed)
