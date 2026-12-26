@@ -10,6 +10,7 @@ above; nothing there is changed for the desktop.
 | `electron-builder.yml` | What goes into the installers |
 | `build/installer.nsh` | "Open with" on Windows, without becoming the default for PDFs |
 | `test/app.test.cjs` | Starts the real app and goes through all that |
+| `test/start.test.cjs` | Only that it starts, for GitHub's Intel Macs, which can't draw the shelf |
 | `test/update.test.cjs` | Builds two versions and lets the first update itself to the second |
 
 ## Working on it
@@ -28,7 +29,9 @@ npm run dist     # installers for this system, in dist/
 
 On GitHub: **Actions ▸ Desktop ▸ Run workflow**, type the version (such as `1.0.0`) and start it. GitHub builds and tries the
 apps on Windows, macOS and Linux and puts the installers into a **draft** release, to be looked over and published by hand
-under Releases. Publishing sets the tag. A version like `1.1.0-beta.1` becomes a pre-release.
+under Releases. Publishing sets the tag. The job
+**mac, tried out** needs a Mac with Apple silicon, which GitHub doesn't always have free: the draft doesn't wait for it, but have
+a look at it before you publish. A version like `1.1.0-beta.1` becomes a pre-release.
 
 ## Good to know
 

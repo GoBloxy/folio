@@ -42,11 +42,26 @@ async function until(what, ask, ms = 90000) {
   throw new Error(`Timed out: ${what}`);
 }
 
-async function start(app, ...files) {
+/** The app is started, and its page is there (whether or not the shelf can be drawn). */
+async function open(app, ...files) {
   const child = run(app, ...files);
   const gone = new Promise((r) => child.once('exit', r));
   const browser = await until('the app to start', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`));
   const page = await until('the window', async () => browser.contexts()[0].pages().find((p) => p.url() === 'app://folio/'));
+  const close = async () => {
+    await page.evaluate(() => void setTimeout(() => window.close(), 50));
+    if (process.platform === 'darwin') { // (there the app stays when its window is closed)
+      await until('the window to close', async () => !browser.contexts()[0].pages().length, 10000);
+      child.kill();
+    }
+    await Promise.race([gone, wait(15000).then(() => assert.fail('The app did not quit'))]);
+  };
+  return { page, close };
+}
+
+/** … and the shelf is drawn. */
+async function start(app, ...files) {
+  const { page, close } = await open(app, ...files);
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -59,15 +74,7 @@ async function start(app, ...files) {
     setTimeout(() => done(n / 3), 3000);
   }));
   console.log(`${frames.toFixed(1)} frames a second, ${await page.evaluate(() => `${innerWidth} × ${innerHeight}`)}`);
-  const close = async () => {
-    await page.evaluate(() => void setTimeout(() => window.close(), 50));
-    if (process.platform === 'darwin') { // (there the app stays when its window is closed)
-      await until('the window to close', async () => !browser.contexts()[0].pages().length, 10000);
-      child.kill();
-    }
-    await Promise.race([gone, wait(15000).then(() => assert.fail('The app did not quit'))]);
-  };
   return { page, errors, close };
 }
 
-module.exports = { dir, keep, wait, run, until, start };
+module.exports = { dir, keep, wait, run, until, open, start };
