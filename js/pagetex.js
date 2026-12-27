@@ -22,15 +22,15 @@ export class PageTextures {
 
   /**
    * Bring a page over (its canvas, or the dots a painter has sent), then `there(texture)`; it is let go of. waited: () =>
-   * whether someone is looking at the empty page.
+   * whether someone is looking at the empty page. once: its texture is of no use to other pages.
    */
-  send(canvas, waited, there) {
+  send(canvas, waited, there, once = false) {
     const { width: W, height: H } = canvas;
     const data = canvas.data || (canvas.inStrips && canvas.getContext('2d').getImageData(0, 0, W, H).data);
     if (data) {
-      this.jobs.push({ data, waited, there, W, H, row: 0, tex: null });
-      if (canvas.data) canvas.data = null;
-      else canvas.width = canvas.height = 1;
+      this.jobs.push({ data, waited, there, once, W, H, row: 0, tex: null });
+      // (what a painter sent stays with it: the page may have been asked for twice)
+      if (!canvas.data) canvas.width = canvas.height = 1;
       return;
     }
     const tex = canvasTexture(canvas, { aniso: this.aniso });
@@ -61,7 +61,10 @@ export class PageTextures {
     const { renderer } = this;
     const gl = renderer.getContext();
     const { W, H } = job;
-    if (!job.tex) job.tex = this.take(W, H);
+    if (!job.tex) {
+      job.tex = this.take(W, H);
+      if (job.once) job.tex.dispose = () => job.tex && job.tex.userData.life === this.life && this.free(job.tex);
+    }
     renderer.state.bindTexture(gl.TEXTURE_2D, job.tex.userData.gl);
     if (job.row >= H) {
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -118,7 +121,7 @@ export class PageTextures {
 
   /** What's on its way isn't wanted any more. */
   drop() {
-    for (const { tex } of this.jobs.splice(0)) if (tex) this.give(tex);
+    for (const { tex } of this.jobs.splice(0)) if (tex) tex.dispose();
   }
 
   /** The book is closed. */

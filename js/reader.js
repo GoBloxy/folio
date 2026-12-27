@@ -7,6 +7,7 @@ import { LV, NR } from './airleaf.js';
 import { NARC, STATIONS } from './block.js';
 import { BookLight } from './booklight.js';
 import { seedOf } from './years.js';
+import { CloseUp } from './closeup.js';
 import { dressOpenBook, END_OF_SKIN, END_TINT, fitPages, lightUniforms, openBookMaterials, pagesOn } from './bookmats.js';
 import { bindingKind, bindingMaps } from './binding.js';
 import { firstInside, leavesOf, moved, onRight, pageOf, pagesAt, spreadOf, startOf } from './leaves.js';
@@ -100,6 +101,7 @@ export class Reader {
     const { app } = this;
     this.model = new OpenBook(openBookMaterials(app.shared.edges));
     this.carrier = new PageTextures(app.renderer, app.maxAniso);
+    this.closeup = new CloseUp(this);
     this.leafGroup = new THREE.Group();
     this.model.group.add(this.leafGroup);
     for (let i = 0; i < 3; i++) this.pool.push(new Leaf(app.shared.paper));
@@ -124,6 +126,7 @@ export class Reader {
     fitPages(app.shared.paper);
     for (const m of [...leaf.restMat, ...leaf.airMat, ...Object.values(this.model.mats)]) g.add(new THREE.Mesh(leaf.geometry, m));
     await app.renderer.compileAsync(g, app.camera, app.scene).catch(() => {});
+    if (!this.active) await this.closeup.compile();
   }
 
   /** The same for a book on paper r, which may want more of the shader than the one before. */
@@ -133,6 +136,7 @@ export class Reader {
     const g = new THREE.Group();
     for (const m of pagesOn(app.shared.paper, r)) g.add(new THREE.Mesh(this.ends[0].geometry, m));
     if (g.children.length) await app.renderer.compileAsync(g, app.camera, app.scene).catch(() => {});
+    if (!this.active) await this.closeup.compile(r); // (else when somebody zooms in)
   }
 
 
@@ -358,6 +362,7 @@ export class Reader {
   /** `again`: only to be opened anew. */
   finishClose(again = false) {
     const app = this.app;
+    this.closeup.clear();
     for (const leaf of this.leafOf.values()) this.releaseLeaf(leaf);
     this.leafOf.clear();
     this.root.remove(this.model.group);
@@ -520,6 +525,7 @@ export class Reader {
     this.updateLight();
     // ink drawn since the last frame: just the changed pixels, onto the GPU in place
     if (this.ink) this.ink.flush(this.uploadRect);
+    this.closeup.step(time);
     return busy;
   }
 
@@ -635,6 +641,7 @@ export class Reader {
     this.flew = true;
     if (this.model) this.model.shade.on = true;
     if (this.carrier) this.carrier.restore();
+    this.closeup.restore();
     if (!this.active) return;
     for (const rec of this.pages.values()) rec.tex && rec.tex.dispose();
     this.pages.clear();

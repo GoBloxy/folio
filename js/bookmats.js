@@ -205,7 +205,7 @@ export function paperUniforms(paper) {
       // papyrus, parchment and the like (paper.js, SKINS): their own colour, a picture, and its mean; is there one, is the
       // back turned by a quarter, how plain the flesh side is, is what's on it gold
       paperSkin: paper.skin,
-      skinK: { value: new THREE.Vector4() },
+      skinK: { value: new THREE.Vector4(0, 0, 0, 0) },
       skinMean: { value: new THREE.Color(1, 1, 1) },
     };
   return paper.u;
@@ -227,6 +227,8 @@ export function leafUniforms() {
     chart: { value: 2 }, // in the air: where its light is kept (airleaf.js)
     leafTint: { value: new THREE.Color(1, 1, 1) }, // endpapers are another stock
     hairSide: { value: 0 }, // a skin: is the side the hair grew on its front (1) or its back (0)
+    closeMap: { value: blankWhite }, // a piece of the page you look at, painted finer (closeup.js) …
+    closeAt: { value: new THREE.Vector4(1, 1, 0, 0) }, // … and where it lies: a spot on the page × xy + zw
   };
 }
 export { blankWhite };
@@ -272,8 +274,7 @@ export function fitPages(paper) {
  * done. They are kept: while there is one, the next of its kind needs no compiling.
  */
 export function pagesOn(paper, r) {
-  const [is, , , gold] = r.skin || [0, 0, 0, 0];
-  const on = traits(is, gold, r.print[3], r.through[1], r.laidK);
+  const on = traitsOf(r);
   const key = on.join(' ');
   const kept = (paper.ready ||= new Map());
   if (kept.has(key)) return [];
@@ -282,6 +283,29 @@ export function pagesOn(paper, r) {
   for (const m of all) fit(m, on);
   kept.set(key, all);
   return all;
+}
+const traitsOf = (r) => {
+  const [is, , , gold] = r.skin || [0, 0, 0, 0];
+  return traits(is, gold, r.print[3], r.through[1], r.laidK);
+};
+/**
+ * The materials of a page with a piece of it painted finer on it, on the paper in use or another: { key, all }, to be compiled
+ * before there is one.
+ */
+export function closeUps(paper, r = null) {
+  if (!r) fitPages(paper);
+  const on = r ? traitsOf(r) : paper.fitted.split(' ').filter(Boolean);
+  const key = `${on.join(' ')} CLOSE`;
+  const kept = (paper.ready ||= new Map());
+  if (!kept.has(key)) {
+    const { rest } = makePageMaterials(paper, leafUniforms(), false);
+    for (const m of rest) {
+      m.defines.CLOSE = 1;
+      fit(m, on);
+    }
+    kept.set(key, rest);
+  }
+  return { key, all: kept.get(key) };
 }
 const TRAITS = ['DUSK', 'SKIN', 'GOLD', 'PRESSED', 'RAISED', 'LAID'];
 const traits = (skin, gold, pressed, raised, laid) => {
@@ -328,6 +352,10 @@ varying vec3 vN;
 varying vec3 vP;
 uniform sampler2D mapNear; // this side's print
 uniform sampler2D mapFar; // … and the other's
+#ifdef CLOSE
+uniform sampler2D closeMap;
+uniform vec4 closeAt;
+#endif
 uniform sampler2D inkNear;
 uniform sampler2D inkFar;
 uniform sampler2D paperNear;
@@ -461,6 +489,7 @@ vec3 goldAt(vec3 t) {
 //    ends under the ink: round every letter the paper is a little darker (Yule and Nielsen's optical dot gain). An
 //    even grey stays as it is.
 //  - Ink runs along the fibres, lies thicker here and thinner there, and misses the deepest pits.
+// gx, gy: how far uv goes from one pixel of the screen to the next. span: how large what's on the map is (cm).
 void beside(sampler2D map, vec2 uv, float lod, vec2 way, inout vec3 round4, inout vec3 clear, inout vec2 press) {
   vec3 a = textureLod(map, uv, lod).rgb / pagePaper;
 #ifdef GOLD
@@ -472,11 +501,10 @@ void beside(sampler2D map, vec2 uv, float lod, vec2 way, inout vec3 round4, inou
   press += way * inkAt(a.g);
 #endif
 }
-vec3 printed(sampler2D map, vec2 uv, vec3 fibres, float pulp, out vec2 press) {
+vec3 printed(sampler2D map, vec2 uv, vec2 gx, vec2 gy, vec2 span, vec3 fibres, float pulp, out vec2 press) {
   vec2 px = vec2(textureSize(map, 0));
-  vec2 gx = dFdx(uv), gy = dFdy(uv);
   vec2 dx = gx * px, dy = gy * px;
-  float tex = pageSize.y / px.y; // cm
+  float tex = span.y / px.y; // cm
   float wide = max(dot(dx, dx), dot(dy, dy));
   float fine = 0.5 * log2(wide);
   float dot1 = tex * exp2(fine); // a pixel of the screen, in cm
@@ -492,7 +520,7 @@ vec3 printed(sampler2D map, vec2 uv, vec3 fibres, float pulp, out vec2 press) {
 #endif
   // … and four around it (each put to use at once: the fewer numbers wait, the faster this runs)
   float r = max(max(printK.x, 0.65 * dot1), 1e-4); // cm
-  vec2 e = r / pageSize;
+  vec2 e = r / span;
   vec3 round4 = vec3(0.0);
   vec3 clear = max(m, vec3(0.001));
   press = vec2(0.0);
@@ -680,7 +708,27 @@ void main() {
   // the print
   vec2 along = (fibres.xy - 0.5) * 2.0 * printK.z / pageSize;
   vec2 press;
-  vec3 pg = printed(mapNear, puv + (front ? along : vec2(-along.x, along.y)), fibres, pulp.b, press);
+  vec2 spot = puv + (front ? along : vec2(-along.x, along.y));
+  vec2 gx = dFdx(spot), gy = dFdy(spot);
+#ifdef CLOSE
+  // (toward the piece's edge the page's own picture takes over; not where that is the page's edge too)
+  vec2 lo = -closeAt.zw / closeAt.xy, hi = lo + 1.0 / closeAt.xy;
+  lo -= step(lo, vec2(0.0005));
+  hi += step(vec2(0.9995), hi);
+  vec2 rim = min(spot - lo, hi - spot) * pageSize; // cm
+  float close = smoothstep(0.02, 0.18, min(rim.x, rim.y));
+  vec3 pg = vec3(0.0);
+  press = vec2(0.0);
+  if (close < 1.0) pg = printed(mapNear, spot, gx, gy, pageSize, fibres, pulp.b, press);
+  if (close > 0.0) {
+    vec2 press1;
+    vec3 pg1 = printed(closeMap, spot * closeAt.xy + closeAt.zw, gx * closeAt.xy, gy * closeAt.xy, pageSize / closeAt.xy, fibres, pulp.b, press1);
+    pg = mix(pg, pg1, close);
+    press = mix(press, press1, close);
+  }
+#else
+  vec3 pg = printed(mapNear, spot, gx, gy, pageSize, fibres, pulp.b, press);
+#endif
   if (!front) press.x = -press.x;
 #ifdef RAISED
   press = press * mix(0.4, 1.0, hard) + raise;

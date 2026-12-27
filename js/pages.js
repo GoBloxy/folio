@@ -112,8 +112,8 @@ export class Pages {
   }
 
 
-  /** Have page n's image ready, at least this high; one kept from another time comes at once. */
-  requestPage(n, priority = 2, height = this.texH) {
+  /** Have page n's image ready, at least this high; one kept from another time comes at once. behind: a sharper piece lies on it (closeup.js). */
+  requestPage(n, priority = 2, height = this.texH, behind = false) {
     if (n < firstInside(this.d.from) || n > this.d.pages) return;
     const kept = this.kept && this.kept.get(n);
     if (!this.doc && !kept) return;
@@ -136,13 +136,13 @@ export class Pages {
         if (canvas && canvas.typed && press !== this.press) canvas = null;
         if (canvas) this.showPage(n, canvas, kept);
         else this.kept.delete(n);
-        this.requestPage(n, priority, height); // (sharper, if need be)
+        this.requestPage(n, priority, height, behind); // (sharper, if need be)
       });
       return;
     }
     if (!this.doc) return;
     rec.pending = height;
-    this.renderPage(n, priority, height)
+    this.renderPage(n, priority, height, { behind })
       .then((canvas) => {
         if (this.visit === visit) this.showPage(n, canvas, height);
       })
@@ -159,6 +159,12 @@ export class Pages {
   showPage(n, canvas, height) {
     let rec = this.pages.get(n);
     if (!rec) this.pages.set(n, (rec = { tex: null, h: 0, pending: 0 }));
+    if (canvas.getContext ? canvas.width < 2 : !canvas.data) {
+      // (asked for twice, and somebody has let go of it already: it would come out black)
+      if (rec.pending === height) rec.pending = 0;
+      this.requestPage(n, 0, height);
+      return;
+    }
     this.samplePage(canvas, n);
     this.keepThumb(n, canvas);
     if (rec.tex && rec.h >= height) {
@@ -167,6 +173,7 @@ export class Pages {
       return;
     }
     const typed = canvas.typed ?? true; // (not counted: there may be)
+    const { words, native } = canvas; // (a page kept from another time doesn't know)
     this.carrier.send(canvas, () => !rec.tex && this.leafOf.has(this.leafWith(n)), (tex) => {
       if (rec.pending === height) rec.pending = 0;
       if (this.pages.get(n) !== rec || (rec.tex && rec.h >= height)) return tex.dispose();
@@ -174,6 +181,8 @@ export class Pages {
       rec.tex = tex;
       rec.h = height;
       rec.typed = typed;
+      if (words !== undefined) Object.assign(rec, { words, native });
+      this.closeup.again(n);
       this.refreshLeafTexturesFor(n);
       this.evictPages();
       this.app.invalidate();
@@ -186,6 +195,7 @@ export class Pages {
     this.press = press;
     if (!this.pages.size) return;
     this.carrier.drop(); // (printed the old way)
+    this.closeup.clear();
     for (const rec of this.pages.values()) {
       rec.pending = 0;
       if (rec.typed || !rec.tex) rec.h = 0;
@@ -203,7 +213,7 @@ export class Pages {
 
 
   /** Render a page through the queue; one that took long is kept for another time. */
-  renderPage(n, priority, height, ahead = false) {
+  renderPage(n, priority, height, { ahead = false, behind = false } = {}) {
     const { visit, meta, press } = this;
     const aspect = this.d.Wp / this.d.Hp;
     return renderQueue.push({
@@ -217,7 +227,7 @@ export class Pages {
         const W = Math.round(height * aspect);
         const how = { press: press && { ...press, perCm: height / this.d.Hp } };
         // (a finer one, for a closer look, is painted here: nothing is turning then, and it is to be there at once)
-        const painter = height <= this.texH && (this.painters[lane] || this.painters[0]);
+        const painter = (behind || height <= this.texH) && (this.painters[lane] || this.painters[0]);
         const keep = height <= this.texH && this.kept;
         const canvas =
           (painter && (await painter.page({ n, W, H: height, ...how, sample: this.sampling(n), right: onRight(this.d.from, n), thumb: this.thumbSize(n), heavy: keep ? HEAVY : 0 }))) ||
@@ -292,7 +302,7 @@ export class Pages {
     want.push(l - 4, l - 3);
     want.forEach((n, i) => {
       if (n < firstInside(this.d.from) || n > this.d.pages || this.kept.has(n) || this.pages.has(n)) return;
-      this.renderPage(n, 10 + i, this.texH, true)
+      this.renderPage(n, 10 + i, this.texH, { ahead: true })
         .then((canvas) => {
           const rec = this.pages.get(n);
           if (this.visit === visit && rec && rec.pending) return; // (it's wanted by now: its own request takes it)
@@ -359,8 +369,7 @@ export class Pages {
     this.ink.sharpen(this.zoom * glass > 1.25 ? [l, l + 1] : []);
     if (want > this.texH * 1.1) {
       const right = this.pan.x > 0 ? 1 : 0; // (the one you look at comes first)
-      this.requestPage(l + right, 0, want);
-      this.requestPage(l + 1 - right, 0, want);
+      for (const n of [l + right, l + 1 - right]) this.requestPage(n, 0, want, this.closeup.covers(n));
     }
   }
 

@@ -24,14 +24,15 @@ const jobs = {
   },
 
   /** sample: also what the page says about its book; right: it lies on the right; thumb: how high a small picture; keep: … and one of it as it is */
-  async page({ n, W, H, press, sample, right, thumb, heavy }, id) {
+  async page({ n, W, H, press, part, sample, right, thumb, heavy }, id) {
     const t = performance.now();
     filtered = false;
-    const canvas = await renderPageToCanvas(doc, n, W, H, { press });
-    if (filtered) return [{ filtered }];
+    const canvas = await renderPageToCanvas(doc, n, W, H, { press, part });
+    if (filtered || !canvas) return [{ filtered: true }];
+    if (part) ({ width: W, height: H } = canvas);
     const { data } = canvas.getContext('2d').getImageData(0, 0, W, H);
     const took = performance.now() - t;
-    const out = { width: W, height: H, data, typed: canvas.typed, took };
+    const out = { width: W, height: H, data, typed: canvas.typed, words: canvas.words, native: canvas.native, piece: canvas.piece, took };
     if (sample) {
       out.tone = marginTone(canvas);
       out.inner = innerMargin(canvas, right);

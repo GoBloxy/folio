@@ -1707,6 +1707,22 @@ class App {
     this.invalidate();
   }
 
+  /** The camera follows zoom and pan while you read. True if it moved. */
+  aim() {
+    const cam = this.camera;
+    const { isOpen, zoom, pan } = this.reader;
+    const z = isOpen ? zoom : 1;
+    const x = this.cameraBase.x + (isOpen ? pan.x : 0);
+    const y = this.cameraBase.y + (isOpen ? pan.y : 0);
+    if (cam.zoom === z && cam.position.x === x && cam.position.y === y) return false;
+    cam.zoom = z;
+    cam.position.set(x, y, this.cameraBase.z);
+    cam.updateProjectionMatrix();
+    this.stage.stale = true;
+    this.dirty = Math.max(this.dirty, 2);
+    return true;
+  }
+
   // ================================================================= loop
   frame(tms) {
     requestAnimationFrame((t) => this.frame(t));
@@ -1744,18 +1760,8 @@ class App {
     if (this.titles.update(dt, this.shelf.p)) busy = true;
     if (this.peek) this.placePeek();
 
-    // camera: zoom/pan while reading
     const cam = this.camera;
-    const z = this.reader.isOpen ? this.reader.zoom : 1;
-    const px = this.reader.isOpen ? this.reader.pan.x : 0;
-    const py = this.reader.isOpen ? this.reader.pan.y : 0;
-    if (cam.zoom !== z || cam.position.x !== this.cameraBase.x + px || cam.position.y !== this.cameraBase.y + py) {
-      cam.zoom = z;
-      cam.position.set(this.cameraBase.x + px, this.cameraBase.y + py, this.cameraBase.z);
-      cam.updateProjectionMatrix();
-      this.stage.stale = true;
-      busy = true;
-    }
+    if (this.aim()) busy = true;
     if (busy) this.dirty = Math.max(this.dirty, 2);
     // a light alone needs only the frames it asks for (flames, leaves and rain 30 a second, or 15 where that is
     // hard work, a lamp none): kinder to the battery during a long sitting

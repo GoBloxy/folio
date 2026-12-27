@@ -52,7 +52,7 @@ export class Painter {
   }
 
   /**
-   * A page's picture: { width, height, data (RGBA), typed, took (ms), tone, inner, later: a promise of { thumb, whole } }; null
+   * A page's picture: { width, height, data (RGBA), typed, words, native, piece, took (ms), tone, inner, later: a promise of { thumb, whole } }; null
    * when it can't be painted there.
    */
   async page(how) {

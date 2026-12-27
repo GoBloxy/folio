@@ -30,6 +30,7 @@ export class Leaf extends LeafMesh {
     this.k = null; // which leaf of the book (leaves.js says which pages those are); −1: what is pasted inside the front board
     this.side = 0; // lying on the right (0) or the left (1); −1 in the air
     this.key = ''; // how it lies now (so it's laid down again only when the stack under it changes)
+    this.close = null; // a piece of the page that lies open, painted finer (closeup.js)
   }
 
   get resting() {
@@ -40,6 +41,7 @@ export class Leaf extends LeafMesh {
   become(k) {
     this.k = k;
     this.key = '';
+    if (this.close) this.setClose(0, null);
     this.u.paperSeed.value.set((k * 0.6180339) % 1, (k * 0.4142136 + 0.37) % 1);
     this.u.laid2.value.set(off(k, 1), off(k, 2), off(k, 3));
     this.u.hairSide.value = k % 2; // (hair faces hair, flesh faces flesh)
@@ -51,6 +53,25 @@ export class Leaf extends LeafMesh {
     u.mapBack.value = back || blankWhite;
     u.inkFront.value = inkFront || clearInk;
     u.inkBack.value = inkBack || clearInk;
+  }
+
+  /** A piece of its front (0) or back (1), finer than its own picture; at: where on the page, from its upper left. Null: none. */
+  setClose(face, tex, at) {
+    const { u } = this;
+    this.close = tex;
+    u.closeMap.value = tex || blankWhite;
+    if (tex) {
+      const w = 1 / (at.x1 - at.x0);
+      const h = 1 / (at.y1 - at.y0);
+      u.closeAt.value.set(w, h, -at.x0 * w, (at.y1 - 1) * h); // (a picture's rows are counted from its foot)
+    }
+    this.restMat.forEach((m, i) => {
+      const on = !!tex && i === face;
+      if (on === !!m.defines.CLOSE) return;
+      if (on) m.defines.CLOSE = 1;
+      else delete m.defines.CLOSE;
+      m.needsUpdate = true;
+    });
   }
 
   /** What years and hands left on it; null: nothing, and it only waves a little (`cockle`: how much). */

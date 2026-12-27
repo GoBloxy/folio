@@ -199,29 +199,58 @@ export const renderQueue = new RenderQueue();
 /**
  * Render a page into a canvas whose size fits `boxW × boxH` (the book's page box, so pages of
  * other sizes are letterboxed on paper instead of stretched). press: its type as printed on this paper (press.js); the
- * canvas then says how many letters that were (`typed`).
+ * canvas then says how many letters that were (`typed`). It says as well whether there are any (`words`), and if not, how fine
+ * the page's pictures are (`native`). part: { x0, y0, x1, y1 } only that much of it (0 … 1, from the upper left); the canvas
+ * then says how much it is (`piece`). wanted: asked now and then while it's being painted: false, and it stops (an error).
  */
-export async function renderPageToCanvas(doc, pageNum, boxW, boxH, { background = '#ffffff', press = null } = {}) {
+export async function renderPageToCanvas(doc, pageNum, boxW, boxH, { background = '#ffffff', press = null, part = null, wanted = null } = {}) {
   const page = await doc.getPage(pageNum);
   const vp1 = page.getViewport({ scale: 1 });
   const scale = Math.min(boxW / vp1.width, boxH / vp1.height);
   const vp = page.getViewport({ scale });
-  const canvas = makeCanvas(Math.round(boxW), Math.round(boxH));
+  boxW = Math.round(boxW);
+  boxH = Math.round(boxH);
+  const ox = Math.round((boxW - vp.width) / 2);
+  const oy = Math.round((boxH - vp.height) / 2);
+  // (a part: not of the strips beside a page of another shape, see paperBeyond)
+  const x0 = part ? Math.max(ox, Math.floor(part.x0 * boxW)) : 0;
+  const y0 = part ? Math.max(oy, Math.floor(part.y0 * boxH)) : 0;
+  const x1 = part ? Math.min(boxW - ox, Math.ceil(part.x1 * boxW)) : boxW;
+  const y1 = part ? Math.min(boxH - oy, Math.ceil(part.y1 * boxH)) : boxH;
+  if (x1 - x0 < 16 || y1 - y0 < 16) return null;
+  const canvas = makeCanvas(x1 - x0, y1 - y0);
   const ctx = canvas.getContext('2d', { willReadFrequently: IN_WORKER }); // (not `alpha: false`: letters would get a flat screen's coloured fringes)
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const ox = Math.round((canvas.width - vp.width) / 2);
-  const oy = Math.round((canvas.height - vp.height) / 2);
   ctx.save();
-  ctx.translate(ox, oy);
-  const draw = () => page.render({ canvasContext: ctx, viewport: vp, intent: 'display', annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
-  if (press) canvas.typed = await printing(doc, ctx, press, pageNum, draw);
-  else await draw();
+  ctx.translate(ox - x0, oy - y0);
+  const draw = () => {
+    const task = page.render({ canvasContext: ctx, viewport: vp, intent: 'display', annotationMode: pdfjsLib.AnnotationMode.ENABLE });
+    if (wanted) task.onContinue = (on) => (wanted() ? on() : task.cancel());
+    return task.promise;
+  };
+  const { count, all, lines } = await printing(doc, ctx, press, pageNum, draw);
+  if (press) canvas.typed = count;
+  canvas.words = all > 0 || lines > 12; // (a scan has a frame or a ground at the most)
   ctx.restore();
+  if (!canvas.words) canvas.native = finest(page);
   page.cleanup();
+  if (part) {
+    canvas.piece = { x0: x0 / boxW, y0: y0 / boxH, x1: x1 / boxW, y1: y1 / boxH };
+    return canvas;
+  }
   if (canvas.width - vp.width >= 2) paperBeyond(canvas, ox, vp.width, true);
   if (canvas.height - vp.height >= 2) paperBeyond(canvas, oy, vp.height, false);
   return canvas;
+}
+
+/** How many dots high the finest picture on a page is; 0: none. */
+function finest(page) {
+  let most = 0;
+  try {
+    for (const [, it] of page.objs) if (it && it.width && it.height) most = Math.max(most, it.height, it.width);
+  } catch {}
+  return most;
 }
 
 /**

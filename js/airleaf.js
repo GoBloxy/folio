@@ -29,7 +29,7 @@ const UCOL = (() => {
   u[NU] = 1;
   return u;
 })();
-const NC = NARC + 1;
+export const NC = NARC + 1;
 /** Rows a leaf is drawn with: the light map's own, and more between them. */
 export const LV = (() => {
   const cut = [1, 1, 2, 3, 4, 5, 5, 4, 3, 2, 1, 1];
